@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.batterylockpro"
         minSdk = 23
         targetSdk = 34
-        versionCode = 2
-        versionName = "PRO-2.0"
+        versionCode = 3
+        versionName = "PRO-2.1"
     }
 
     buildTypes {
