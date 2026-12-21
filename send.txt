@@ -1,0 +1,277 @@
+﻿package com.example.batterylockpro
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.content.ContextCompat
+
+class CoreService : Service() {
+
+    companion object {
+        private const val TAG = "CoreService"
+        private const val CHANNEL_ID = "battery_lock_channel"
+        private const val NOTIFICATION_ID = 888
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            intent?.let { FeatureManager.get().handleBatteryIntent(it) }
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> showLockIfEnabled()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        startForegroundCompat()
+
+        FeatureManager.get().initialize(applicationContext)
+        FeatureManager.get().onChargerConnected = { showLockIfEnabled() }
+        FeatureManager.get().onCallIncoming = { showLockIfEnabled(it) }
+
+        ContextCompat.registerReceiver(
+            this, batteryReceiver,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        Log.d(TAG, "CoreService started")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // لو إذن المكالمات اتاخد بعد تشغيل الخدمة، سجّل الـ receiver
+        FeatureManager.get().initialize(applicationContext)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+        Log.d(TAG, "CoreService stopped")
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "خدمة الخلفية",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "خدمة Battery Lock PRO"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
+            .setContentTitle("Battery Lock PRO")
+            .setContentText("الخدمة تعمل في الخلفية")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun showLockIfEnabled(callerName: String? = null) {
+        val enabled = Constants.getPrefs(this).getBoolean("lock_enabled", false)
+        if (!enabled) return
+        val i = Intent(this, LockScreenActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            if (!callerName.isNullOrBlank()) putExtra("EXTRA_CALLER_NAME", callerName)
+        }
+        try {
+            startActivity(i)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to launch LockScreenActivity: ${e.message}")
+        }
+    }
+}
+package com.example.batterylockpro
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+
+class LockScreenService : Service() {
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { FeatureManager.get().handleBatteryIntent(intent) }
+    }
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_PRESENT) showLockIfEnabled()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(888, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(888, notification)
+
+        FeatureManager.get().initialize(applicationContext)
+        FeatureManager.get().onChargerConnected = { showLockIfEnabled() }
+        FeatureManager.get().onCallIncoming = { caller -> showLockIfEnabled(caller) }
+
+        ContextCompat.registerReceiver(this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
+        ContextCompat.registerReceiver(this, screenReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun showLockIfEnabled(callerName: String? = null) {
+        if (!Constants.getPrefs(this).getBoolean("lock_enabled", false)) return
+        val i = Intent(this, LockScreenActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (!callerName.isNullOrBlank()) putExtra("EXTRA_CALLER_NAME", callerName)
+        }
+        startActivity(i)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onDestroy() {
+        try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+        super.onDestroy()
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("battery_lock_channel", "خدمة الخلفية", NotificationManager.IMPORTANCE_LOW))
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "battery_lock_channel")
+                else @Suppress("DEPRECATION") Notification.Builder(this)
+        return b.setContentTitle("Battery Lock PRO").setContentText("الخدمة تعمل في الخلفية")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_charging).setOngoing(true).build()
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON") {
+            if (Constants.getPrefs(context).getBoolean("lock_enabled", false)) {
+                ContextCompat.startForegroundService(context, Intent(context, LockScreenService::class.java))
+            }
+        }
+    }
+}
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="Battery Lock PRO"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".MagicActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".PrivacyPolicyActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".LockScreenActivity" android:exported="false"
+            android:launchMode="singleTop" android:excludeFromRecents="true"
+            android:showWhenLocked="true" android:turnScreenOn="true" android:screenOrientation="portrait" />
+
+        <service android:name=".LockScreenService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="battery_lock_screen" />
+        </service>
+
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".CallScreenService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
