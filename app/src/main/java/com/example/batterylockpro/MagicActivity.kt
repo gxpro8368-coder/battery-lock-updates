@@ -32,6 +32,7 @@ class MagicActivity : AppCompatActivity() {
     private var ttsMuted = false
     private var ttsSpeed = 0.5f
     private var ttsPitch = 1.0f
+    private var ringSilentAfterSeconds = 7
     private var soundOnConnect = true
     private var soundOnDisconnect = true
     private var soundOnFull = true
@@ -48,6 +49,7 @@ class MagicActivity : AppCompatActivity() {
     private lateinit var fontRow: LinearLayout
     private lateinit var pitchRow: LinearLayout
     private lateinit var speedLabel: TextView
+    private lateinit var ringSilentLabel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +77,7 @@ class MagicActivity : AppCompatActivity() {
         ttsMuted = p.getBoolean("tts_muted", false)
         ttsSpeed = p.getFloat("tts_speed", 0.5f)
         ttsPitch = p.getFloat("tts_pitch", 1.0f)
+        ringSilentAfterSeconds = p.getInt("ring_silent_after_seconds", 7).coerceIn(3, 30)
         soundOnConnect = p.getBoolean("sound_on_connect", true)
         soundOnDisconnect = p.getBoolean("sound_on_disconnect", true)
         soundOnFull = p.getBoolean("sound_on_full", true)
@@ -188,6 +191,28 @@ class MagicActivity : AppCompatActivity() {
         })
 
         list.addView(toggle("كتم التنبيهات", ttsMuted) { ttsMuted = it })
+
+        list.addView(label("مدة سكوت الرنة بعد الكلام", dp(16)))
+        ringSilentLabel = TextView(this).apply {
+            text = "${ringSilentAfterSeconds} ثواني"
+            textSize = 14f
+            setTextColor(selectedColor)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, dp(4), 0, 0)
+        }
+        list.addView(ringSilentLabel)
+        list.addView(SeekBar(this).apply {
+            max = 27
+            progress = ringSilentAfterSeconds - 3
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    ringSilentAfterSeconds = (p + 3).coerceIn(3, 30)
+                    ringSilentLabel.text = "${ringSilentAfterSeconds} ثواني"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
 
         list.addView(label("نبرة الصوت", dp(16)))
         pitchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
@@ -490,6 +515,7 @@ class MagicActivity : AppCompatActivity() {
             .putBoolean("tts_muted", ttsMuted)
             .putFloat("tts_speed", ttsSpeed)
             .putFloat("tts_pitch", ttsPitch)
+            .putInt("ring_silent_after_seconds", ringSilentAfterSeconds)
             .putString("tts_text_connect", ttsConnectInput.text.toString())
             .putString("tts_text_disconnect", ttsDisconnectInput.text.toString())
             .putString("tts_text_full", ttsFullInput.text.toString())

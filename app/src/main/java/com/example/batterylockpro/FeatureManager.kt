@@ -70,7 +70,7 @@ class FeatureManager private constructor() {
     private var lastLowThreshold = Int.MAX_VALUE
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val restoreRunnable = Runnable { finishSpeech() }
+    private val restoreRunnable = Runnable { finishSpeech(false) }
     private var pendingFallbackRing: Runnable? = null
     private val screeningTimeout = Runnable { isRinging = false }
     private val ringRestoreRunnable = Runnable { restoreRing() }
@@ -199,11 +199,8 @@ class FeatureManager private constructor() {
                 dbg("TTS onStart id=$utteranceId")
                 dumpAudioState("onStart")
                 mainHandler.post {
-                    // الـ 7 ثواني بتتحسب من بداية الكلام، ومرة واحدة لكل توطية
-                    if (utteranceId == currentUtteranceId && currentRingingCall && !duckTimerStarted) {
+                    if (utteranceId == currentUtteranceId && currentRingingCall) {
                         duckTimerStarted = true
-                        mainHandler.removeCallbacks(ringRestoreRunnable)
-                        mainHandler.postDelayed(ringRestoreRunnable, DUCK_MS)
                     }
                 }
             }
@@ -236,7 +233,7 @@ class FeatureManager private constructor() {
 
     private fun onUtteranceFinished(utteranceId: String?) {
         mainHandler.post {
-            if (utteranceId == currentUtteranceId) finishSpeech()
+            if (utteranceId == currentUtteranceId) finishSpeech(false)
         }
     }
 
@@ -560,8 +557,9 @@ class FeatureManager private constructor() {
             dbg("ring ducked: $current -> $DUCKED_RING")
             // احتياطي لو onStart ماوصلش
             duckTimerStarted = false
+            val seconds = Constants.getPrefs(ctx).getInt("ring_silent_after_seconds", 7).coerceIn(3, 30)
             mainHandler.removeCallbacks(ringRestoreRunnable)
-            mainHandler.postDelayed(ringRestoreRunnable, DUCK_MS + 2_000L)
+            mainHandler.postDelayed(ringRestoreRunnable, (seconds * 1_000L) + 2_000L)
         } catch (e: Exception) {
             dbg("duckRing failed ${e.message}")
         }
@@ -618,13 +616,23 @@ class FeatureManager private constructor() {
         }
     }
 
-    private fun finishSpeech() {
-        dbg("finishSpeech")
+    private fun finishSpeech(restoreRingImmediately: Boolean = true) {
+        dbg("finishSpeech restoreRingImmediately=$restoreRingImmediately")
         mainHandler.removeCallbacks(restoreRunnable)
+        val ringingCall = currentRingingCall
         callSpeaking = false
         currentRingingCall = false
         abandonAudioFocus()
-        restoreRing()
+        if (ringingCall && !restoreRingImmediately) {
+            val ctx = appContext
+            val seconds = ctx?.let {
+                Constants.getPrefs(it).getInt("ring_silent_after_seconds", 7).coerceIn(3, 30)
+            } ?: 7
+            mainHandler.removeCallbacks(ringRestoreRunnable)
+            mainHandler.postDelayed(ringRestoreRunnable, seconds * 1_000L)
+        } else {
+            restoreRing()
+        }
         restoreAlarm()
         restoreMedia()
         dumpAudioState("after speech")
