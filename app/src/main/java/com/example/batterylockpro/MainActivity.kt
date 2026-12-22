@@ -74,7 +74,7 @@ class MainActivity : AppCompatActivity() {
         appliedThemeDual = themeDual
         appliedThemeBlack = themeBlack
         updateStats()
-        checkForUpdateOncePerDay()
+        checkForUpdateOnLaunch()
         handler.removeCallbacks(updater)
         handler.post(updater)
     }
@@ -93,12 +93,8 @@ class MainActivity : AppCompatActivity() {
         if (::switchLock.isInitialized) switchLock.isChecked = isLockEnabled
     }
 
-    private fun checkForUpdateOncePerDay() {
-        val now = System.currentTimeMillis()
-        val prefs = Constants.getPrefs(this)
-        val lastCheck = prefs.getLong("update_last_check", 0L)
-        if (now - lastCheck < 24L * 60L * 60L * 1000L) return
-        prefs.edit().putLong("update_last_check", now).apply()
+    private fun checkForUpdateOnLaunch() {
+        Constants.getPrefs(this).edit().remove("update_last_check").apply()
         UpdateManager.checkForUpdate(this, object : UpdateManager.Listener {
             override fun onUpdateAvailable(versionName: String) {
                 updateMenuView?.visibility = android.view.View.VISIBLE

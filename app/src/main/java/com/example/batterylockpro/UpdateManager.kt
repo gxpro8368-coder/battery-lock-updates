@@ -33,6 +33,20 @@ object UpdateManager {
 
     private val executor = Executors.newSingleThreadExecutor()
 
+    private fun isRemoteVersionNewer(remote: String, local: String): Boolean {
+        if (remote.isBlank()) return false
+        val remoteParts = remote.split('.').mapNotNull { it.toIntOrNull() }
+        val localParts = local.split('.').mapNotNull { it.toIntOrNull() }
+        if (remoteParts.isEmpty() || localParts.isEmpty()) return remote != local
+        val length = maxOf(remoteParts.size, localParts.size)
+        for (index in 0 until length) {
+            val remotePart = remoteParts.getOrElse(index) { 0 }
+            val localPart = localParts.getOrElse(index) { 0 }
+            if (remotePart != localPart) return remotePart > localPart
+        }
+        return false
+    }
+
     fun checkForUpdate(context: Context, listener: Listener? = null) {
         val url = Constants.UPDATE_APK_URL.trim()
         if (url.isEmpty()) {
@@ -58,10 +72,12 @@ object UpdateManager {
                 val json = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
                 val tag = JSONObject(json).optString("tag_name", "")
+
+                val remoteVersion = tag.trim().removePrefix("v").removePrefix("V")
                 val localVersion = context.packageManager
                     .getPackageInfo(context.packageName, 0).versionName ?: ""
-
-                val available = tag.isNotEmpty() && tag.removePrefix("v") != localVersion.removePrefix("PRO-")
+                    .removePrefix("PRO-")
+                val available = isRemoteVersionNewer(remoteVersion, localVersion)
                 Constants.getPrefs(context).edit()
                     .putBoolean("update_available", available)
                     .putString("update_latest_tag", tag)
