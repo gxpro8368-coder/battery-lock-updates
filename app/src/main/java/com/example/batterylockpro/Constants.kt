@@ -18,6 +18,7 @@ object Constants {
     const val DEFAULT_ACCENT = 0xFFC9A96E.toInt()
 
     const val UPDATE_APK_URL = "https://github.com/gxpro8368-coder/battery-lock-updates/releases/latest/download/BatteryLockPro.apk"
+    const val UPDATE_RELEASE_API = "https://api.github.com/repos/gxpro8368-coder/battery-lock-updates/releases/latest"
 
     val THEMES = listOf(
         ThemeOption(accent = 0xFFC9A96E.toInt()),                                      // Champagne Gold

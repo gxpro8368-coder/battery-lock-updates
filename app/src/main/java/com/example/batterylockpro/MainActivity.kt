@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchLock: Switch
     private lateinit var statBattery: TextView
     private lateinit var statRam: TextView
+    private var updateMenuView: LinearLayout? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val updater = object : Runnable {
@@ -98,7 +99,17 @@ class MainActivity : AppCompatActivity() {
         val lastCheck = prefs.getLong("update_last_check", 0L)
         if (now - lastCheck < 24L * 60L * 60L * 1000L) return
         prefs.edit().putLong("update_last_check", now).apply()
-        UpdateManager.checkForUpdate(this)
+        UpdateManager.checkForUpdate(this, object : UpdateManager.Listener {
+            override fun onUpdateAvailable(versionName: String) {
+                updateMenuView?.visibility = android.view.View.VISIBLE
+            }
+            override fun onNoUpdate() {
+                updateMenuView?.visibility = android.view.View.GONE
+            }
+            override fun onError(message: String) {}
+            override fun onDownloadProgress(percent: Int) {}
+            override fun onDownloadComplete() {}
+        })
     }
 
     private fun updateStats() {
@@ -189,9 +200,14 @@ class MainActivity : AppCompatActivity() {
         list.addView(menuButton("الشاشة السحرية", "✨", themeColor) {
             startActivity(Intent(this, MagicActivity::class.java))
         })
-        list.addView(menuButton("تحديث التطبيق", "⬇️", themeColor) {
+        updateMenuView = menuButton("تحديث جديد متاح", "⬇️", themeColor) {
+            updateMenuView?.visibility = android.view.View.GONE
             UpdateManager.checkAndOfferUpdate(this)
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        }.apply {
+            visibility = if (Constants.getPrefs(this@MainActivity).getBoolean("update_available", false))
+                android.view.View.VISIBLE else android.view.View.GONE
+        }
+        list.addView(updateMenuView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         list.addView(menuButton("سياسة الخصوصية", "🛡️", themeColor) {
             startActivity(Intent(this, PrivacyPolicyActivity::class.java))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
